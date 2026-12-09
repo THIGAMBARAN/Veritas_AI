@@ -65,3 +65,9 @@ footer { border-top: 1px solid #526b7f; color: #c1d0dc; }
   .metrics dd { font-size: 21px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
+.judge { background: #102e36; padding: 18px; border: 1px solid #62e5cc; border-radius: 12px; margin: 12px 0 20px; }
+.rebuttals { padding-left: 28px; }
+.rebuttals li { padding: 10px; margin: 8px 0; border-left: 2px solid #62e5cc; }
+.book-toggle { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
+.book-toggle input { min-height: 22px; width: 22px; }
+.hero { background: radial-gradient(ellipse at right top, #143640, transparent 65%); }

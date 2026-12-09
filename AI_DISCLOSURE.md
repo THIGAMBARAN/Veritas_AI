@@ -1,0 +1,5 @@
+# AI and integration disclosure
+ChatGPT (OpenAI) assisted in creating and upgrading VERITAS during the hackathon on December 9, 2026. The participant should review and understand all code before submission and disclose any other AI tools they used.
+Runtime: NumPy seeded simulation, scikit-learn logistic regression, deterministic Python agent policies, rules and source matching. No generative LLM, external AI API, autonomous agent service or brokerage connection.
+Real integrations: yfinance historical prices (previous V2 audit confirmed actual response); official HTTPS HTML retrieval implemented, but live RBI network access was unavailable in the V3 test environment. Mocked HTTP test does not establish real provider access.
+Simulated: hypothetical rate shock, seeded prices, paper holdings, controlled test events and price marks. Real event replay conservatively reassesses evidence without changing numerical probability absent calibrated evidence. No verified prediction of event causality, no broad financial news/sentiment ingestion, no OCR, no audited security or accessibility certification.

@@ -15,6 +15,7 @@ class Shock(BaseModel):
     text: str = Field(default="", max_length=12_000)
     scenario: Literal["none", "rate_hike"] = "none"
     copies: int = Field(default=1, ge=1, le=100)
+    book: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     rate_bps: int = Field(default=50, ge=0, le=200)
 
 
@@ -27,6 +28,8 @@ class Evidence(BaseModel):
     sha256: str
     retrieved_at: str
     kind: str
+    locator: str | None = None
+    document_sha256: str | None = None
 
 
 class Agent(BaseModel):
@@ -73,3 +76,7 @@ class Analysis(BaseModel):
     security: SecurityVerdict
     portfolio: Portfolio
     disclaimer: str
+    debate: dict
+    paper: dict | None = None
+    tamil: str
+    event: str | None = None

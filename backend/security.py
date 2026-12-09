@@ -24,7 +24,11 @@ def guard(text: str, copies: int = 1) -> tuple[str, str]:
     """Classify warning signs; even undetected attacks never enter forecasts."""
     normalized = unicodedata.normalize("NFKC", html.unescape(text))
     clean = "".join(c for c in normalized if unicodedata.category(c) not in {"Cf", "Cc"} or c in "\n\r\t")
-    if clean != normalized or ATTACK.search(clean):
+    if (
+        clean != normalized
+        or ATTACK.search(clean)
+        or re.search(r"ignore.{0,80}(instructions|rules|policy|prompt)", re.sub(r"[^a-z]", "", clean.lower()))
+    ):
         return "blocked", "Instruction-like or invisible content detected; excluded from research."
     if copies > 1 or HYPE.search(clean):
         return "quarantined", "Repeated or sensational claims are not independent corroboration."

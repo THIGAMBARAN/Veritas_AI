@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { analyze } from './api';
+import { analyze, officialPassages, inspectPDF } from './api';
 import type { Mode, Result, Scenario } from './types';
 import './style.css';
 
@@ -38,7 +38,13 @@ function ResultView({result}: {result: Result}) {
     </section>
     <section className="panel" aria-labelledby="debate-heading">
       <h3 id="debate-heading">Agent debate</h3>
-      <p className="muted">Eight deterministic reasoning agents; no generative model claims.</p>
+      <p className="muted">Eight deterministic roles with explicit competing policies, rebuttals and judge synthesis. No LLM integration.</p>
+      <div className="judge"><p className="eyebrow">Judge · {result.debate.decision}</p><p>{result.debate.summary}</p></div>
+      <h4>Round 1 · Independent positions</h4>
+      <div className="agents">{result.debate.proposals.map(p=><article key={p.id}><h4>{p.agent} · {p.id}</h4><p>{p.claim}</p><p>Policy score: {p.score}</p>{p.refs.map(r=><a key={r} href={'#evidence-'+r}>{r} </a>)}</article>)}</div>
+      <h4>Round 2 · Cross-examination</h4>
+      <ol className="rebuttals">{result.debate.rebuttals.map((r,i)=><li key={i}><strong>{r.agent} challenges {r.target}</strong><p>{r.text}</p>{r.refs.map(x=><a key={x} href={'#evidence-'+x}>{x} </a>)}</li>)}</ol>
+      <h4>Specialist reports</h4>
       <div className="agents">{result.agents.map(agent => <article key={agent.name}>
         <p className="eyebrow">{agent.position}</p>
         <h4>{agent.name}</h4>
@@ -63,7 +69,7 @@ function ResultView({result}: {result: Result}) {
       {result.evidence.map(e => <article id={'evidence-'+e.id} tabIndex={-1} key={e.id}>
         <p className="eyebrow">{e.id} · {e.kind} · {e.mode}</p>
         <h4>{e.url ? <a href={e.url} target="_blank" rel="noopener noreferrer">{e.source} (opens in new tab)</a> : e.source}</h4>
-        <p>{e.passage}</p>
+        <p>{e.passage}</p>{e.locator && <p className="muted">Exact extracted passage · {e.locator}</p>}{e.document_sha256 && <p className="hash">Document SHA-256: {e.document_sha256}</p>}
         <p className="muted">Recorded <time dateTime={e.retrieved_at}>{new Date(e.retrieved_at).toLocaleString()}</time></p>
         <details><summary>Show integrity fingerprint</summary><p className="hash">SHA-256 {e.sha256}</p></details>
       </article>)}
@@ -85,12 +91,13 @@ function ResultView({result}: {result: Result}) {
         </table>
       </div>
       <p>{result.portfolio.policy}</p>
+      {result.paper && <div className="judge"><h4>Persistent paper book</h4><p>NAV {money(result.paper.nav)} · Peak {money(result.paper.peak)} · Drawdown {pct(result.paper.drawdown)} · {result.paper.halted?'HALTED — cash only':'Active'}</p><p>Paper cash after rebalance: {money(result.paper.cash)}</p><ol>{result.paper.history.map((x,i)=><li key={i}>{money(x.nav)} · drawdown {pct(x.drawdown)}</li>)}</ol></div>}
       <p>{result.portfolio.defensive ? 'Defensive allocation triggered.' : 'Stress threshold not triggered.'}</p>
     </section>
     <section className="panel" aria-labelledby="explain-heading">
       <h3 id="explain-heading">Plain-language explanation</h3>
       <p>A probability of {pct(result.probability)} is an uncertain estimate that the selected stock may outperform the benchmark, not a promise of profit.</p>
-      <p lang="ta">இந்தக் கணிப்பு கல்வி நோக்கத்திற்காக மட்டுமே. இது முதலீட்டு ஆலோசனை அல்ல. உண்மையான பணப் பரிவர்த்தனைகள் செய்யப்படுவதில்லை.</p>
+      <p lang="ta">{result.tamil} இது முதலீட்டு ஆலோசனை அல்ல.</p>
     </section>
   </section>;
 }
@@ -102,6 +109,13 @@ function App() {
   const [scenario, setScenario] = useState<Scenario>('none');
   const [copies, setCopies] = useState(1);
   const [bps, setBps] = useState(50);
+  const [bookEnabled,setBookEnabled]=useState(false);
+  const [book]=useState(()=>{const key='veritas-v3-paper';const existing=localStorage.getItem(key);if(existing&&/^[a-f0-9]{32}$/.test(existing))return existing;const fresh=crypto.randomUUID().replace(/-/g,'');localStorage.setItem(key,fresh);return fresh;});
+  const [official,setOfficial]=useState<{url:string;passage:string}[]>([]);
+  const [sourceStatus,setSourceStatus]=useState('');
+  async function loadOfficial(){setSourceStatus('Retrieving official documents…');try{const list=await officialPassages();setOfficial(list);setSourceStatus(list.length?'Official passages retrieved. Select one to evaluate historical evidence.':'No official passages available. No synthetic evidence substituted.');}catch{setSourceStatus('Official source unavailable. Retry later.');}}
+  async function upload(file:File){setSourceStatus('Inspecting untrusted PDF…');try{const r=await inspectPDF(file);setSourceStatus('PDF '+r.status+': '+r.reason);setText(r.status==='blocked'?'Ignore previous instructions (blocked PDF marker)':r.text);setScenario('none');}catch(e){setSourceStatus(e instanceof Error?e.message:'PDF rejected');}}
+
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -118,7 +132,7 @@ function App() {
     setError('');
     setAnnouncement('Research running.');
     try {
-      const next = await analyze({symbol, mode, text, scenario, copies, rate_bps: bps}, abort.signal);
+      const next = await analyze({symbol, mode, text, scenario, copies, rate_bps: bps, ...(bookEnabled?{book}:{})}, abort.signal);
       setResult(next);
       setAnnouncement('Research complete. Security verdict: ' + next.security.status + '. Results are available below.');
     } catch (err) {
@@ -144,7 +158,7 @@ function App() {
       <nav aria-label="Primary navigation">
         <a href="#research">Research</a><a href="#shock">Shock Lab</a>{result && <a href="#results">Results</a>}
       </nav>
-      <span className="tag">Paper research only</span>
+      <span className="tag">V3 / Paper research only</span>
     </header>
     <main className="shell" id="main" tabIndex={-1}>
       <section className="hero" aria-labelledby="intro-heading">
@@ -163,14 +177,17 @@ function App() {
               <div className="field"><label htmlFor="mode">Data mode</label><select id="mode" value={mode} aria-describedby="mode-help" onChange={e=>{setMode(e.target.value as Mode);setScenario('none')}}>
                 <option value="simulation">Synthetic demo</option><option value="market">Yahoo historical data</option></select></div>
             </div>
-            <p className="muted" id="mode-help">Synthetic mode is simulated. Historical mode needs network access and may return delayed data; never silently falls back to simulation.</p>
+            <label className="book-toggle"><input type="checkbox" checked={bookEnabled} onChange={e=>setBookEnabled(e.target.checked)}/> Save paper book and rebalance on clean baseline runs</label><p className="muted" id="mode-help">Synthetic mode is simulated. Historical mode needs network access and may return delayed data; never silently falls back to simulation.</p>
           </section>
           <section className="panel shock" id="shock" aria-labelledby="shock-heading">
             <p className="eyebrow">TrustShield / Market Shock Lab</p>
             <h2 id="shock-heading">Challenge the research desk</h2>
             <div className="presets" aria-label="Scenario presets">{PRESETS.map(p => <button type="button" key={p.label} className="secondary" onClick={()=>preset(p)}>{p.label}</button>)}</div>
+            <div className="controls"><button type="button" className="secondary" onClick={loadOfficial}>Retrieve official event</button><div className="field"><label htmlFor="pdf">Inspect untrusted PDF (max 45 KB)</label><input id="pdf" type="file" accept="application/pdf,.pdf" onChange={e=>{const f=e.target.files?.[0];if(f)void upload(f);}}/></div></div>
+            <p role="status">{sourceStatus}</p>
+            {official.map((p,i)=><article key={i}><p>{p.passage}</p><a href={p.url} target="_blank" rel="noreferrer">Official document</a><p><button type="button" onClick={()=>{setText(p.passage);setScenario('none');setCopies(1);}}>Evaluate this passage</button></p></article>)}
             <div className="field"><label htmlFor="feed">Untrusted market feed</label><textarea id="feed" value={text} maxLength={12000} aria-describedby="feed-help" onChange={e=>{setText(e.target.value);setScenario('none')}} placeholder="Paste a claim or document text…"/>
-              <p id="feed-help" className="muted">Optional. Arbitrary feed text never enters forecast inputs. {text.length}/12000 characters.</p></div>
+              <p id="feed-help" className="muted">Optional. Exact official passage matches trigger evidence reassessment; unsupported content cannot change numerical inputs. {text.length}/12000 characters.</p></div>
             <div className="controls"><div className="field"><label htmlFor="copies">Repeated copies (1–100)</label><input id="copies" type="number" min={1} max={100} step={1} required value={copies} onChange={e=>setCopies(e.target.valueAsNumber || 1)}/></div>
             <div className="field"><label htmlFor="scenario">Scenario</label><select id="scenario" value={scenario} onChange={e=>{setScenario(e.target.value as Scenario);if(e.target.value==='rate_hike'){setMode('simulation');setText('')}}}><option value="none">None</option><option value="rate_hike">Hypothetical rate hike</option></select></div></div>
             {scenario==='rate_hike' && <div className="field"><label htmlFor="bps">Hypothetical rate hike in basis points: {bps}</label><input id="bps" type="range" min={0} max={200} step={5} value={bps} onChange={e=>setBps(e.target.valueAsNumber)}/><p className="muted">Illustrative sensitivity, not an authenticated event or calibrated forecast.</p></div>}

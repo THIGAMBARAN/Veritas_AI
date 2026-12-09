@@ -3,20 +3,26 @@
 import hashlib
 import logging
 import os
+import sqlite3
 import time
 from datetime import datetime, timezone
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, ConfigDict, Field
 
+from backend.debate import debate
+from backend.documents import inspect
 from backend.market import COMPANIES, research
 from backend.models import Analysis, Shock
+from backend.paper import update
 from backend.risk import risk
 from backend.security import SecurityMiddleware, guard
 from backend.sources import match_reviewed
+from backend.verification import available_passages, event_kind, verify
 
 logger = logging.getLogger(__name__)
-app = FastAPI(title="VERITAS AI", version="2.0.0")
+app = FastAPI(title="VERITAS AI", version="3.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -54,6 +60,24 @@ def health():
         "engine": "deterministic agents + standardized logistic regression",
         "companies": COMPANIES,
     }
+
+
+class PDFRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    data: str = Field(max_length=60000)
+
+
+@app.post("/api/documents/analyze")
+def analyze_pdf(q: PDFRequest):
+    try:
+        return inspect(q.data)
+    except ValueError:
+        raise HTTPException(422, "PDF rejected or extraction timed out.") from None
+
+
+@app.get("/api/official-passages")
+def official_passages():
+    return {"passages": available_passages(int(time.time() // 900))}
 
 
 @app.post("/api/analyze", response_model=Analysis)
@@ -115,6 +139,17 @@ def analyze(q: Shock):
                 kind="operator_reviewed",
             )
         )
+    official = verify(q.text, q.copies, int(time.time() // 900)) if q.text else None
+    event = None
+    if official:
+        event = event_kind(official["passage"])
+        status = "authenticated_passage"
+        reason = "Exact paragraph retrieved from configured official HTTPS document; historical replay/context, not proof of a fresh event or causal impact."
+        record = evidence(
+            "OFFICIAL", "Official publisher", official["passage"], q.mode, official["url"], "official_passage"
+        )
+        record.update({k: official[k] for k in ("locator", "document_sha256", "retrieved_at")})
+        ev.append(record)
     updated = pred.probability
     shock = 0
     # External text is NEVER trusted and cannot affect either model or risk policy.
@@ -137,31 +172,52 @@ def analyze(q: Shock):
         reason += " Scenario not applied: choose simulation with an empty external feed."
 
     probabilities = {q.symbol: updated}
-    if q.mode == "simulation":
+    prices = {q.symbol: float(data.stock[-1])}
+    if q.mode == "simulation" or q.book:
         for symbol in COMPANIES:
             if symbol == q.symbol:
                 continue
-            _, other = research(symbol, q.mode)
+            try:
+                other_data, other = research(symbol, q.mode, bucket)
+            except Exception:
+                raise HTTPException(503, "Portfolio market marks unavailable; no paper update.") from None
+            prices[symbol] = float(other_data.stock[-1])
             probabilities[symbol] = other.probability
             ev.append(
                 evidence(
                     f"PORT-{symbol}",
-                    "VERITAS synthetic portfolio model",
+                    "VERITAS portfolio model",
                     f"{symbol}: probability {other.probability:.8f}.",
                     q.mode,
                     kind="model",
                 )
             )
-    portfolio = risk(probabilities, shock)
+    portfolio = risk(probabilities, shock or int(event is not None))
+    paper = None
+    if q.book:
+        # Untrusted feeds may not trigger a paper rebalance.
+        if not q.text and q.scenario == "none":
+            try:
+                paper = update(q.book, q.mode, prices, portfolio, stress=0.25 if shock else 0)
+            except (ValueError, OSError, sqlite3.Error):
+                raise HTTPException(409, "Paper book could not be updated.") from None
     ev.append(
         evidence("POLICY", "VERITAS deterministic risk policy", portfolio["policy"], q.mode, kind="policy")
     )
     research_refs = [e["id"] for e in ev if e["id"] in {"E1", "E2"}]
+    discussion = debate(pred, research_refs, bool(official), event)
     judge_refs = research_refs + ["MODEL"] + (["SHOCK"] if shock else [])
+    if official:
+        judge_refs.append("OFFICIAL")
     trend = "positive" if pred.momentum > 0 else "non-positive"
     agents = [
         dict(name="Research", position="Evidence", text=ev[0]["passage"], refs=research_refs),
-        dict(name="Guardian", position=status, text=reason, refs=["REVIEWED"] if reviewed else []),
+        dict(
+            name="Guardian",
+            position=status,
+            text=reason,
+            refs=["OFFICIAL"] if official else ["REVIEWED"] if reviewed else [],
+        ),
         dict(
             name="Bull",
             position="Upside",
@@ -194,7 +250,7 @@ def analyze(q: Shock):
             position="Thesis",
             text=(
                 f"Estimated chance of outperforming Nifty over 20 sessions: {updated:.1%}. "
-                "Unauthorized feed text cannot change model inputs."
+                + discussion["summary"]
             ),
             refs=judge_refs,
         ),
@@ -219,5 +275,9 @@ def analyze(q: Shock):
         evidence=ev,
         security=dict(status=status, reason=reason),
         portfolio=portfolio,
+        debate=discussion,
+        paper=paper,
+        event=event,
+        tamil=f"நிஃப்டியை விட சிறப்பாக செயல்படும் மதிப்பிடப்பட்ட வாய்ப்பு {updated:.1%}. இது உறுதியான லாபம் அல்ல. ஆதாரம் போதவில்லை என்றால் கணிப்பை மாற்றுவதில்லை. காகிதப் பணம் மட்டுமே.",
         disclaimer="Educational paper simulation only. No investment advice or guaranteed returns.",
     )
