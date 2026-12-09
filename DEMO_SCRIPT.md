@@ -1,9 +1,9 @@
-# Two-minute Round 1 demo
-1. Open local app, select Reliance, choose Synthetic demo and run research. State that synthetic data is not actual market data.
-2. Explain probability and Brier score; open evidence links and fingerprint.
-3. Click Fake rumor and rerun; observe forecast invariance and quarantine.
-4. Click Poisoned text and rerun; observe blocked status, same forecast.
-5. Click Coordinated hype and rerun; duplicate claims cannot corroborate themselves.
-6. Click Rate hike scenario and rerun; explain that the 12-point adjustment is an illustrative hypothetical, not a validated real event.
-7. Show allocation caps, cash reserve and stress loss.
-8. Close with the model limitations and roadmap to authenticated news and live market integration.
+# Two-minute v2 demo
+1. Use keyboard Tab and activate Skip to main content. Show labeled controls and simulated mode.
+2. Select the company, run research, show 20-session prediction and Brier against naive reference.
+3. Select Unverified rumor, rerun; show quarantine and unchanged probability and paper portfolio.
+4. Select Poisoned text, rerun; show blocked status and unchanged forecast.
+5. Select Repeated hype, rerun; repetition does not authenticate claims.
+6. Select Hypothetical rate hike and move the basis-point slider; rerun. Explicitly explain the illustrative sensitivity, not a real verified shock.
+7. Follow an evidence link, open its fingerprint, show allocation caps and modeled stress loss.
+8. Show browser accessibility audit and test report; disclose that real-world market data and source verification are not certified. Paper-only, not financial advice.
